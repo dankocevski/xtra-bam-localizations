@@ -4,6 +4,8 @@ from numpy.linalg import inv, det
 import healpy as hp
 import sys
 
+plt.rcParams["font.size"] = 12
+
 # Suppress divide-by-zero warnings in the likelihood calculations (these can happen when the expected counts are very low, but they don't cause any issues for our purposes)
 np.seterr(divide="ignore")
 np.seterr(invalid="ignore")
@@ -29,11 +31,11 @@ np.seterr(invalid="ignore")
 # 1. HARDWARE / ASSUMPTIONS
 # -----------------------------
 DET_AREA_GBM = 100.0          # cm^2 per GBM detector
-# DET_AREA_BAM = 425.0          # cm^2 per BAM detector
-DET_AREA_BAM = 477.1872         # cm^2 per BAM detector geometrically scaled with the 8-detector ring geometry
+DET_AREA_BAM = 425.0          # cm^2 per BAM detector
+# DET_AREA_BAM = 477.1872         # cm^2 per BAM detector geometrically scaled from GBM
 DET_AREA = DET_AREA_BAM       # cm^2 per detector (default to BAM)
-# BG_FLUX_L2 = 4.0              # counts cm^-2 s^-1
-BG_FLUX_L2 = 10.0              # counts cm^-2 s^-1
+BG_FLUX_L2 = 4.0              # counts cm^-2 s^-1
+# BG_FLUX_L2 = 10.0              # counts cm^-2 s^-1
 SIGMA_SYS_DEG = 1.0           # systematic localization floor
 
 # Trigger integrations (From GBM)
@@ -43,13 +45,12 @@ SIGMA_SYS_DEG = 1.0           # systematic localization floor
 T_LONG = 0.256
 # T_LONG = 0.512
 # T_LONG = 1.024
-# T_SHORT = 0.064
 T_SHORT = 0.064
 
 
 # logN-S slopes to explore
 # SLOPES = [0.7, 1.1]
-SLOPES = [1.1]
+SLOPES = [1.2]              # GBM slope
 
 # Prompt peak-flux range in 
 P_MIN = 1
@@ -131,7 +132,7 @@ def get_sky_vectors_healpix(nside=128, nest=False):
 # -----------------------------
 # 3. LOGN-S SAMPLER
 # -----------------------------
-def sample_peak_flux(n, pmin=P_MIN, pmax=P_MAX, slope=0.8):
+def sample_peak_flux(n, pmin=P_MIN, pmax=P_MAX, slope=0.8, plot=False):
     """
     Sample peak fluxes from cumulative logN-S:
         N(>P) ~ P^(-slope)
@@ -140,7 +141,25 @@ def sample_peak_flux(n, pmin=P_MIN, pmax=P_MAX, slope=0.8):
     """
     u = np.random.random(n)
     s = slope
-    return pmin * (1.0 - u * (1.0 - (pmin / pmax) ** s)) ** (-1.0 / s)
+
+    flux = pmin * (1.0 - u * (1.0 - (pmin / pmax) ** s)) ** (-1.0 / s)
+
+    if plot is True:
+        # Sort flux from high to low and compute cumulative count N(>S)
+        flux_sorted = np.sort(flux)[::-1]
+        cum_n = np.arange(1, len(flux_sorted) + 1)
+        logS = np.log10(flux_sorted)
+        logN = np.log10(cum_n)
+
+        plt.figure(figsize=(6, 4))
+        plt.step(logS, logN, color="tab:blue")
+        plt.xlabel("log S")
+        plt.ylabel("log N")
+        plt.title("Cumulative logN-logS")
+        plt.grid(alpha=0.3)
+        plt.show()
+
+    return flux
 
 # -----------------------------
 # 4. LOCALIZATION ENGINE
@@ -174,8 +193,11 @@ def localize_population(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SYS_DEG, trig
         bg_counts = BG_FLUX_L2 * DET_AREA * t_int * np.ones_like(resp)
         var = src_counts + bg_counts
 
-        # Find the significance of the source counts above the background
+        # Find the significance of the source counts above the background (Measured background)
         Z = ((src_counts + bg_counts) - bg_counts) / ((src_counts + bg_counts) + bg_counts)**0.5
+
+        # Find the significance of the source counts above the background (known background)
+        # Z = src_counts / np.sqrt(var)
 
         # Determine how many detectors would have triggered on this burst
         n_triggered_detectors = np.sum(Z >= trigger_threshold)
@@ -223,7 +245,6 @@ def localize_population(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SYS_DEG, trig
     print("Total number of triggered bursts = %d" % len(trigger_index))
     print("Total fraction of triggered bursts = %.1f%%" % (100 * len(trigger_index) / (len(trigger_index) + number_of_untriggered_bursts)))
 
-    # return np.array(sigma_deg), np.array(fluxes), trigger_index
     return np.array(sigma_deg), np.array(fluxes), trigger_index
 
 def localize_population_likelihood(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SYS_DEG, verbose=False, plot=False, trigger_threshold=25):
@@ -470,7 +491,9 @@ def main(N=None, trigger_threshold=4, det='bam'):
     else:
         raise ValueError("Invalid detector type. Choose 'bam' or 'gbm'.")
 
-    fig, axes = plt.subplots(1, len(SLOPES), figsize=(13, 5.5), sharey=True)
+    # fig, axes = plt.subplots(1, len(SLOPES), figsize=(13, 5.5), sharey=True)
+    fig, axes = plt.subplots(1, len(SLOPES), sharey=True)
+
     if len(SLOPES) == 1:
         axes = [axes]
 
@@ -527,24 +550,21 @@ def main(N=None, trigger_threshold=4, det='bam'):
         ax.set_xscale("log")
         ax.set_xlim(1, 1e5)
         ax.set_ylim(0, 1.05)
-        ax.set_title(rf"logN-S slope $s={slope:.1f}$")
+        ax.set_title(rf"logN-logS slope $s={slope:.1f}$")
         ax.set_xlabel("Localization confidence region (deg$^2$)")
         ax.grid(True, which="both", alpha=0.3)
 
     axes[0].set_ylabel("Cumulative fraction of localized GRBs")
-    axes[0].legend(loc="lower right", fontsize=8)
-
-    plt.suptitle("Cumulative BAM localization-area distribution", fontsize=14)
+    axes[0].legend(loc="lower right", fontsize=12)
+    # plt.suptitle("Cumulative BAM localization-area distribution", fontsize=14)
     plt.tight_layout()
-    plt.savefig(OUTFILE, dpi=300, bbox_inches="tight")
-    plt.show()
 
-    print(f"\nSaved figure: {OUTFILE}")
 
     # Define the bins
-    bins = np.linspace(np.log10(P_MIN), np.log10(P_MAX), 200)
+    bins = np.linspace(np.log10(P_MIN), np.log10(P_MAX), 500)
 
     # Histogram of the peak flux distributions for triggered vs. all long GRBs
+    plt.figure()
     counts_all_long, bin_edges, _ = plt.hist(np.log10(long_fluxes), bins=bins, alpha=1, label="All GRBs", color="tab:blue")
     counts_triggered_long, bin_edges, _ = plt.hist(np.log10(long_fluxes[trigger_index_long]), bins=bins, alpha=0.75, label="Triggered GRBs", color="tab:red")
     plt.xlabel("log10 Peak flux (ph cm$^{-2}$ s$^{-1}$)")  
@@ -553,11 +573,10 @@ def main(N=None, trigger_threshold=4, det='bam'):
     plt.legend()    
     plt.grid(True, which="both", alpha=0.3)     
     plt.tight_layout()
-    plt.savefig("BAM_PeakFlux_Distribution_Long.png",
-                dpi=300, bbox_inches="tight")
-    plt.show()
+    # plt.savefig("BAM_PeakFlux_Distribution_Long.png", dpi=300, bbox_inches="tight")
 
     # Histogram of the peak flux distributions for triggered vs. all short GRBs
+    plt.figure()
     counts_all_short, bin_edges, _ = plt.hist(np.log10(short_fluxes), bins=bins, alpha=1, label="All GRBs", color="tab:blue")
     counts_triggered_short, bin_edges, _ = plt.hist(np.log10(short_fluxes[trigger_index_short]), bins=bins, alpha=0.75, label="Triggered GRBs", color="tab:red")
     plt.xlabel("log10 Peak flux (ph cm$^{-2}$ s$^{-1}$)")  
@@ -566,28 +585,22 @@ def main(N=None, trigger_threshold=4, det='bam'):
     plt.legend()    
     plt.grid(True, which="both", alpha=0.3)     
     plt.tight_layout()
-    plt.savefig("BAM_PeakFlux_Distribution_Short.png",
-                dpi=300, bbox_inches="tight")
-    plt.show()
+    # plt.savefig("BAM_PeakFlux_Distribution_Short.png", dpi=300, bbox_inches="tight")
 
-
-    print(counts_all_long)
-    print(bin_edges)
     # Detection Efficiency vs. peak flux for long GRBs
-    # plt.step(bin_edges, counts_all_long, where="post", color="tab:blue", linewidth=1)
-    # plt.step(bin_edges, counts_triggered_long, where="post", color="tab:red", linewidth=1)
-    # plt.show() 
     bin_edges = bin_edges[:-1]  # Remove the last edge to match the counts length
-    plt.step(bin_edges, counts_triggered_long / counts_all_long, where="post", color="tab:blue", linewidth=1.5, label="Long GRBs (1024 ms)")
-    plt.step(bin_edges, counts_triggered_short / counts_all_short, where="post", color="tab:orange", linewidth=1.5, label="Short GRBs (64 ms)")
+    plt.figure()
+    plt.step(bin_edges, counts_triggered_long / counts_all_long, where="post", color="tab:blue", linewidth=1.5, label="Long GRBs (256 ms)")
+    plt.step(bin_edges, counts_triggered_short / counts_all_short, where="post", color="tab:red", linewidth=1.5, label="Short GRBs (64 ms)")
     plt.xlabel("50-300 keV Peak flux (ph cm$^{-2}$ s$^{-1}$)")
     plt.ylabel("GRB Detection efficiency")
     plt.xscale('log')
     plt.legend()  
     plt.xlim(0.03, 3)
     plt.grid(True, which="both", alpha=0.3)          
-    plt.show() 
+    # plt.show()
 
+    plt.show()
 
     return
 
@@ -632,18 +645,6 @@ def main_likelihood(N=None, trigger_threshold=25, det='bam'):
 
         trigger_index_long = np.where(long_ts >= trigger_threshold)[0]
         trigger_index_short = np.where(short_ts >= trigger_threshold)[0]
-
-        # print("")
-        # for x, y, z in zip(long90, long_fluxes, long_ts):
-        #     print(f"90% = {x:.2f}, Peak Flux = {y:.2f}, TS = {z:.2f}")
-        # print("")
-
-
-        # print("")
-        # for x, y, z in zip(long90[trigger_index_long], long_fluxes[trigger_index_long], long_ts[trigger_index_long]):
-        #     print(f"90% = {x:.2f}, Peak Flux = {y:.2f}, TS = {z:.2f}")
-        # print("")
-
 
         long50_all = long50.copy()
         long50 = long50[trigger_index_long]
@@ -693,19 +694,20 @@ def main_likelihood(N=None, trigger_threshold=25, det='bam'):
         ax.set_xscale("log")
         ax.set_xlim(1, 1e5)
         ax.set_ylim(0, 1.05)
-        ax.set_title(rf"logN-S slope $s={slope:.1f}$")
+        ax.set_title(rf"logN-logS slope $s={slope:.1f}$")
         ax.set_xlabel("Localization confidence region (deg$^2$)")
         ax.grid(True, which="both", alpha=0.3)
 
     axes[0].set_ylabel("Cumulative fraction of localized GRBs")
     axes[0].legend(loc="lower right", fontsize=8)
 
-    plt.suptitle("Cumulative BAM localization-area distribution", fontsize=14)
+    # plt.suptitle("Cumulative BAM localization-area distribution", fontsize=14)
     plt.tight_layout()
-    plt.savefig("BAM_Localization_CDF_LogNS_Likelihood.png", dpi=300, bbox_inches="tight")
+    # plt.savefig("BAM_Localization_CDF_LogNS_Likelihood.png", dpi=300, bbox_inches="tight")
+    # print(f"\nSaved figure: BAM_Localization_CDF_LogNS_Likelihood.png")
+
     plt.show()
 
-    print(f"\nSaved figure: BAM_Localization_CDF_LogNS_Likelihood.png")
 
     # Define the bins
     bins = np.linspace(np.log10(P_MIN), np.log10(P_MAX), 200)
@@ -719,8 +721,8 @@ def main_likelihood(N=None, trigger_threshold=25, det='bam'):
     plt.legend()    
     plt.grid(True, which="both", alpha=0.3)     
     plt.tight_layout()
-    plt.savefig("BAM_PeakFlux_Distribution_Likelihood_Long.png",
-                dpi=300, bbox_inches="tight")
+    # plt.savefig("BAM_PeakFlux_Distribution_Likelihood_Long.png",
+    #             dpi=300, bbox_inches="tight")
     plt.show()
 
     # Histogram of the peak flux distributions for triggered vs. all short GRBs
@@ -732,8 +734,8 @@ def main_likelihood(N=None, trigger_threshold=25, det='bam'):
     plt.legend()    
     plt.grid(True, which="both", alpha=0.3)     
     plt.tight_layout()
-    plt.savefig("BAM_PeakFlux_Distribution_Likelihood_Short.png",
-                dpi=300, bbox_inches="tight")
+    # plt.savefig("BAM_PeakFlux_Distribution_Likelihood_Short.png",
+    #             dpi=300, bbox_inches="tight")
     plt.show()
 
     # Detection Efficiency vs. peak flux for long GRBs
