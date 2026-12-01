@@ -30,11 +30,14 @@ np.seterr(invalid="ignore")
 # -----------------------------
 # 1. HARDWARE / ASSUMPTIONS
 # -----------------------------
-DET_AREA_GBM = 100.0          # cm^2 per GBM detector
-DET_AREA_BAM = 425.0          # cm^2 per BAM detector
+DET_AREA_GBM = 123.0          # cm^2 per GBM detector (126.7 cm^2 geometric)
+DET_AREA_BAM = 425.0          # cm^2 per BAM detector (604.8 cm2 geometric)
 # DET_AREA_BAM = 477.1872         # cm^2 per BAM detector geometrically scaled from GBM
-DET_AREA = DET_AREA_BAM       # cm^2 per detector (default to BAM)
-BG_FLUX_L2 = 4.0              # counts cm^-2 s^-1
+DET_AREA = None       # cm^2 per detector (default to BAM)
+# BG_FLUX_BAM = 4.0              # counts cm^-2 s^-1
+BG_FLUX_BAM = 2.78              # photons cm^-2 s^-1
+BG_FLUX_GBM = 2.8              # photons cm^-2 s^-1
+BG_FLUX = None              # counts cm^-2 s^-1
 # BG_FLUX_L2 = 10.0              # counts cm^-2 s^-1
 SIGMA_SYS_DEG = 1.0           # systematic localization floor
 
@@ -42,10 +45,11 @@ SIGMA_SYS_DEG = 1.0           # systematic localization floor
 # T_LONG = 4.096
 # T_SHORT = 1.0
 
-T_LONG = 0.256
+# T_LONG = 0.256
 # T_LONG = 0.512
-# T_LONG = 1.024
+T_LONG = 1.024
 T_SHORT = 0.064
+# T_SHORT = 0.512
 
 
 # logN-S slopes to explore
@@ -53,7 +57,7 @@ T_SHORT = 0.064
 SLOPES = [1.2]              # GBM slope
 
 # Prompt peak-flux range in 
-P_MIN = 1
+P_MIN = 0.1
 P_MAX = 1000.0
 
 # Number of simulated bursts per population
@@ -63,7 +67,7 @@ N_SIM_SHORT = 30000
 # MOXI / raster reference areas
 MOXI_FOV_AREA = 250.0
 RASTER1_AREA = 500.0
-RASTER2_AREA = 1500.0
+RASTER2_AREA = 1400.0
 
 OUTFILE = "BAM_Localization_CDF_LogNS.png"
 
@@ -82,7 +86,7 @@ def get_vectors_bam8():
         z = -np.cos(tilt)   # anti-Sun pointing convention
         vecs.append([x, y, z])
 
-    DET_AREA_BAM = 425.0          # cm^2 per BAM detector
+    # DET_AREA_BAM = 425.0          # cm^2 per BAM detector
     return np.array(vecs)
 
 def get_vectors_bam6():
@@ -95,20 +99,68 @@ def get_vectors_bam6():
         z = -np.cos(tilt)   # anti-Sun pointing convention
         vecs.append([x, y, z])
 
-    DET_AREA_BAM = 425.0          # cm^2 per BAM detector
+    # DET_AREA_BAM = 425.0          # cm^2 per BAM detector
     return np.array(vecs)
 
-def get_vectors_gbm():
+def get_vectors_bam4():
     vecs = []
     tilt = np.radians(45.0)
-    for i in range(6):
-        az = np.radians(i * 60.0)
+    for i in range(4):
+        az = np.radians(i * 90.0)
         x = np.sin(tilt) * np.cos(az)
         y = np.sin(tilt) * np.sin(az)
         z = -np.cos(tilt)   # anti-Sun pointing convention
         vecs.append([x, y, z])
 
-    DET_AREA_BAM = DET_AREA_GBM  # Override the BAM effective area to match GBM for this simulation
+    # DET_AREA_BAM = 425.0          # cm^2 per BAM detector
+    return np.array(vecs)
+
+def dms_to_deg(value):
+    parts = [float(v) for v in str(value).split(":")]
+    if len(parts) == 1:
+        return parts[0]
+    if len(parts) == 2:
+        deg, minute = parts
+        sec = 0.0
+    else:
+        deg, minute, sec = parts
+
+    sign = -1.0 if deg < 0 else 1.0
+    return sign * (abs(deg) + minute / 60.0 + sec / 3600.0)
+
+def get_vectors_gbm():
+    pointings = {
+        '01': ('0:0:0', '5:0:0'),
+        '02': ('30:0:0', '20:0:0'),
+        '03': ('60:0:0', '35:0:0'),
+        '04': ('90:0:0', '10:0:0'),
+        '05': ('120:0:0', '25:0:0'),
+        '06': ('150:0:0', '40:0:0'),
+        '07': ('180:0:0', '15:0:0'),
+        '08': ('210:0:0', '30:0:0'),
+        '09': ('240:0:0', '45:0:0'),
+        '10': ('270:0:0', '20:0:0'),
+        '11': ('300:0:0', '35:0:0'),
+        '12': ('330:0:0', '50:0:0'),
+    }
+
+    # DET_AREA_BAM = DET_AREA_GBM  # Override the BAM effective area to match GBM for this simulation
+    return pointings_to_vecs(pointings)
+
+def pointings_to_vecs(pointings):
+    vecs = []
+    for _, (az_str, alt_str) in pointings.items():
+        az = np.radians(dms_to_deg(az_str))
+        alt = np.radians(dms_to_deg(alt_str))
+
+        # Standard local-horizontal conversion: x/y define the azimuth around the z-axis,
+        # and z is the altitude above the local horizon. We flip the z-sign to match
+        # the anti-Sun convention used elsewhere in this script.
+        x = np.cos(alt) * np.cos(az)
+        y = np.cos(alt) * np.sin(az)
+        z = -np.sin(alt)
+        vecs.append([x, y, z])
+
     return np.array(vecs)
 
 def response_cosine(angle_deg):
@@ -161,15 +213,55 @@ def sample_peak_flux(n, pmin=P_MIN, pmax=P_MAX, slope=0.8, plot=False):
 
     return flux
 
+def peak_flux(n, pmin=P_MIN, pmax=P_MAX, dn=0.01):
+    flux = np.arange(pmin, pmax, dn)
+
+    n = int(n / len(flux)) + 1
+    flux = np.tile(flux, n)
+
+    print("\nSimulating %d bursts with peak fluxes from %.1f to %.1f ph cm^-2 s^-1" % (len(flux), pmin, pmax))
+
+    return flux
+
+def peak_flux_log(n, pmin=P_MIN, pmax=P_MAX, dn=0.01):
+    if not (0 < pmin < pmax):
+        raise ValueError("Require 0 < pmin < pmax")
+    if dn <= 0:
+        raise ValueError("dn must be positive")
+
+    flux_grid = 10.0 ** np.arange(
+        np.log10(pmin), np.log10(pmax), dn
+    )
+
+    # Repeat the grid and trim to exactly n bursts
+    repeats = int(np.ceil(n / len(flux_grid)))
+    flux = np.tile(flux_grid, repeats)[:n]
+
+    print(
+        "\nSimulating %d bursts with peak fluxes from "
+        "%.3g to %.3g ph cm^-2 s^-1"
+        % (len(flux), pmin, pmax)
+    )
+
+    return flux    
+
 # -----------------------------
 # 4. LOCALIZATION ENGINE
 # -----------------------------
-def localize_population(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SYS_DEG, trigger_threshold=4):
+def localize_population(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SYS_DEG, trigger_threshold=4, n_triggers=2, sun_cut=False, Z_mod=1.0):
     sigma_deg = []
     fluxes = []
     trigger_index = []
     number_of_untriggered_bursts = 0
     i = 0
+
+    # print("Using background flux = %.1f counts cm^-2 s^-1" % BG_FLUX)
+    # print("Using detector area = %.1f cm^2" % DET_AREA)
+    # print("Using trigger threshold = %.1f sigma" % trigger_threshold)
+    # print("Using %d detectors to trigger" % n_triggers)
+    # print("Using Sun cut = %s" % sun_cut)
+    # print("Using systematic localization floor = %.1f deg" % sys_deg)
+    # print("Using integration time = %.3f s" % t_int)
 
     for peak_flux in peak_fluxes:
         # Random isotropic sky direction
@@ -177,33 +269,40 @@ def localize_population(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SYS_DEG, trig
         v /= np.linalg.norm(v)
 
         # BAM accessible sky cut: keep anti-Sun hemisphere-ish
-        if v[2] > -0.17:
-            continue
+        if sun_cut:
+            if v[2] > -0.17:
+                continue
 
         cosang = np.clip(np.dot(vectors, v), -1.0, 1.0)
         inc = np.degrees(np.arccos(cosang))
         resp = response_cosine(inc)
 
-        # Require at least two illuminated detectors
-        if np.sum(resp > 0.05) < 2:
+        # Require at least n_triggers illuminated detectors
+        if np.sum(resp > 0.05) < n_triggers:
             continue
 
         # Source and background counts
         src_counts = peak_flux * DET_AREA * resp * t_int
-        bg_counts = BG_FLUX_L2 * DET_AREA * t_int * np.ones_like(resp)
+        bg_counts = BG_FLUX * DET_AREA * t_int * np.ones_like(resp)
         var = src_counts + bg_counts
 
         # Find the significance of the source counts above the background (Measured background)
         Z = ((src_counts + bg_counts) - bg_counts) / ((src_counts + bg_counts) + bg_counts)**0.5
 
+        # modify the significance to account for different significance calculations (e.g., using a different background model)
+        Z = Z * Z_mod
+
         # Find the significance of the source counts above the background (known background)
         # Z = src_counts / np.sqrt(var)
+
+        # alpha = 0.064 / 1s
+        # Z = src_counts / np.sqrt(src_counts + bg_counts + alpha**2 * bg_counts)
 
         # Determine how many detectors would have triggered on this burst
         n_triggered_detectors = np.sum(Z >= trigger_threshold)
 
         # Skip the burst if less than two detectors would have triggered
-        if n_triggered_detectors >= 2:
+        if n_triggered_detectors >= n_triggers:
             trigger_index.append(i)
         else:
             number_of_untriggered_bursts += 1
@@ -223,7 +322,7 @@ def localize_population(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SYS_DEG, trig
         dSdy = peak_flux * DET_AREA * t_int * (resp_dy - resp) / delta
 
         mask = resp > 0.01
-        if np.sum(mask) < 2:
+        if np.sum(mask) < n_triggers:
             continue
 
         Fxx = np.sum((dSdx[mask] ** 2) / var[mask])
@@ -247,7 +346,7 @@ def localize_population(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SYS_DEG, trig
 
     return np.array(sigma_deg), np.array(fluxes), trigger_index
 
-def localize_population_likelihood(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SYS_DEG, verbose=False, plot=False, trigger_threshold=25):
+def localize_population_likelihood(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SYS_DEG, verbose=False, plot=False, trigger_threshold=25, sun_cut=False):
     areas50_deg2 = []
     areas90_deg2 = []
     fluxes = []
@@ -274,8 +373,9 @@ def localize_population_likelihood(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SY
 
         # BAM accessible sky cut: keep anti-Sun hemisphere-ish 
         # This trims about 9.8° beyond the hemisphere boundary, leaving roughly 41.5% of the full sky, or about 5.2 sr
-        if v[2] > -0.17:
-            continue
+        if sun_cut:
+            if v[2] > -0.17:
+                continue
 
         # A perfect anti-Sun hemisphere 
         # if v[2] <= 0:
@@ -292,7 +392,7 @@ def localize_population_likelihood(peak_fluxes, t_int, vectors, sys_deg=SIGMA_SY
 
         # Source and background counts using the true position 
         src_counts = peak_flux * DET_AREA * resp * t_int
-        bg_counts = BG_FLUX_L2 * DET_AREA * t_int * np.ones_like(resp)
+        bg_counts = BG_FLUX * DET_AREA * t_int * np.ones_like(resp)
         var = src_counts + bg_counts
 
         # Standard deviations for the likelihood calculations
@@ -466,30 +566,55 @@ def plot_tsmap(log_likelihood_ratio_total):
 
     plt.show()
 
+
 # -----------------------------
 # 5. RUN
 # -----------------------------
-def main(N=None, trigger_threshold=4, det='bam'):
+def main(N=None, trigger_threshold=4, det='bam6', method='fisher', t_long=T_LONG, t_short=T_SHORT, 
+         n_triggers=2, duty_cycle=1.0, sun_cut=True, pmin=None, pmax=None):
 
-    DET_AREA = DET_AREA_BAM if det == 'bam' else DET_AREA_GBM
+    global DET_AREA, BG_FLUX
 
-    print("\nCurrent Configuration:")
-    print(f"  { 'BAM' if det == 'bam' else 'GBM' } effective area = {DET_AREA} cm^2")
-    print(f"  Background flux @ L2 = {BG_FLUX_L2} counts cm^-2 s^-1")
+    if det == 'bam6' or det == 'bam4':
+        DET_AREA = DET_AREA_BAM
+        BG_FLUX = BG_FLUX_BAM
+    if det == 'gbm':
+        DET_AREA = DET_AREA_GBM
+        BG_FLUX = BG_FLUX_GBM
+
+    print("\nCurrent Configuration:\n")
+    print(f"  { 'BAM' if det == 'bam6' or det == 'bam4' else 'GBM' } effective area = {DET_AREA} cm^2")
+    print(f"  Background flux = {BG_FLUX} counts cm^-2 s^-1")
     print(f"  Systematic localization floor = {SIGMA_SYS_DEG} deg")
-    print(f"  Trigger integration LGRBs = {T_LONG} s")
-    print(f"  Trigger integration SGRBs = {T_SHORT} s")
+    print(f"  Trigger threshold = %.1f sigma" % trigger_threshold)
+    print(f"  Sun cut = {sun_cut}")
+    print(f"  Duty cycle = {duty_cycle}")
+    print(f"  Trigger integration LGRBs = {t_long} s")
+    print(f"  Trigger integration SGRBs = {t_short} s")
 
     if N is None:
         N = N_SIM_LONG
         N = N_SIM_SHORT
 
-    if det == 'bam':
+    if pmin is not None:
+        global P_MIN
+        P_MIN = pmin
+
+    if pmax is not None:
+        global P_MAX
+        P_MAX = pmax
+
+    if det == 'bam6':
         vectors = get_vectors_bam6()
+
+    elif det == 'bam4':
+        vectors = get_vectors_bam4()
+
     elif det == 'gbm':
         vectors = get_vectors_gbm()
+
     else:
-        raise ValueError("Invalid detector type. Choose 'bam' or 'gbm'.")
+        raise ValueError("Invalid detector type. Choose 'bam6', 'bam4', or 'gbm'.")
 
     # fig, axes = plt.subplots(1, len(SLOPES), figsize=(13, 5.5), sharey=True)
     fig, axes = plt.subplots(1, len(SLOPES), sharey=True)
@@ -501,23 +626,57 @@ def main(N=None, trigger_threshold=4, det='bam'):
 
         print(f"\nSimulating populations with logN-S slope = {slope:.1f}...")
 
-        long_fluxes = sample_peak_flux(N, slope=slope)
-        short_fluxes = sample_peak_flux(N, slope=slope)
+        long_fluxes = sample_peak_flux(N, slope=slope, pmin=pmin)
+        short_fluxes = sample_peak_flux(N, slope=slope, pmin=pmin*10)
 
-        sig_long, long_fluxes, trigger_index_long = localize_population(long_fluxes, T_LONG, vectors, trigger_threshold=trigger_threshold)
-        sig_short, short_fluxes, trigger_index_short = localize_population(short_fluxes, T_SHORT, vectors, trigger_threshold=trigger_threshold)
+        # long_fluxes = peak_flux_log(N)
+        # short_fluxes = peak_flux_log(N)
 
-        sig_long_all = sig_long.copy()
-        sig_long = sig_long[trigger_index_long]
-        sig_short_all = sig_short.copy()
-        sig_short = sig_short[trigger_index_short]
+        if method == 'likelihood':
 
-        long50 = area_from_sigma(sig_long, "50")
-        long90 = area_from_sigma(sig_long, "90")
-        long90_all = area_from_sigma(sig_long_all, "90")
-        short50 = area_from_sigma(sig_short, "50")
-        short90 = area_from_sigma(sig_short, "90")
-        short90_all = area_from_sigma(sig_short_all, "90")
+            print("\nLocalizing long GRBs with likelihood method...")
+            long50, long90, long_fluxes, long_ts = localize_population_likelihood(long_fluxes, t_long, vectors, trigger_threshold=trigger_threshold**2)
+
+            print("\nLocalizing short GRBs with likelihood method...")
+            short50, short90, short_fluxes, short_ts = localize_population_likelihood(short_fluxes, t_short, vectors, trigger_threshold=trigger_threshold**2)
+
+            trigger_index_long = np.where(long_ts >= trigger_threshold)[0]
+            trigger_index_short = np.where(short_ts >= trigger_threshold)[0]
+
+            long50_all = long50.copy()
+            long50 = long50[trigger_index_long]
+            long90_all = long90.copy()
+            long90 = long90[trigger_index_long]
+
+            short50_all = short50.copy()
+            short50 = short50[trigger_index_short]
+            short90_all = short90.copy()
+            short90 = short90[trigger_index_short]
+
+            print("\nPeak flux for all long GRBs = %.2f" % long_fluxes.mean())
+            print("Peak flux for triggered long GRBs = %.2f" % long_fluxes[trigger_index_long].mean())
+            print("\nPeak flux for all short GRBs = %.2f" % short_fluxes.mean())
+            print("Peak flux for triggered short GRBs = %.2f" % short_fluxes[trigger_index_short].mean())
+            
+        else:
+
+            sig_long, long_fluxes, trigger_index_long = localize_population(long_fluxes, t_long, vectors, 
+            trigger_threshold=trigger_threshold, n_triggers=n_triggers, sun_cut=sun_cut)
+
+            sig_short, short_fluxes, trigger_index_short = localize_population(short_fluxes, t_short, vectors, 
+            trigger_threshold=trigger_threshold, n_triggers=n_triggers, sun_cut=sun_cut)
+
+            sig_long_all = sig_long.copy()
+            sig_long = sig_long[trigger_index_long]
+            sig_short_all = sig_short.copy()
+            sig_short = sig_short[trigger_index_short]
+
+            long50 = area_from_sigma(sig_long, "50")
+            long90 = area_from_sigma(sig_long, "90")
+            long90_all = area_from_sigma(sig_long_all, "90")
+            short50 = area_from_sigma(sig_short, "50")
+            short90 = area_from_sigma(sig_short, "90")
+            short90_all = area_from_sigma(sig_short_all, "90")
 
         print("\nAverage 90%% localization error (all long GRBs) = %.2f deg" % np.nanmean(long90_all))
         print("Average 90%% localization error (triggered long GRBs) = %.2f deg" % np.nanmean(long90))
@@ -590,15 +749,136 @@ def main(N=None, trigger_threshold=4, det='bam'):
     # Detection Efficiency vs. peak flux for long GRBs
     bin_edges = bin_edges[:-1]  # Remove the last edge to match the counts length
     plt.figure()
-    plt.step(bin_edges, counts_triggered_long / counts_all_long, where="post", color="tab:blue", linewidth=1.5, label="Long GRBs (256 ms)")
-    plt.step(bin_edges, counts_triggered_short / counts_all_short, where="post", color="tab:red", linewidth=1.5, label="Short GRBs (64 ms)")
-    plt.xlabel("50-300 keV Peak flux (ph cm$^{-2}$ s$^{-1}$)")
+    plt.step(10**bin_edges, counts_triggered_long / counts_all_long, where="post", color="tab:blue", linewidth=1.5, label="Long GRBs (%s ms) " % (int(t_long*1000)))
+    plt.step(10**bin_edges, counts_triggered_short / counts_all_short, where="post", color="tab:red", linewidth=1.5, label="Short GRBs (%s ms)" % (int(t_short*1000)))
+    plt.xlabel("Peak flux (ph cm$^{-2}$ s$^{-1}$) - 50-300 keV ")
     plt.ylabel("GRB Detection efficiency")
     plt.xscale('log')
     plt.legend()  
-    plt.xlim(0.03, 3)
+    plt.xlim(0.1, 2)
     plt.grid(True, which="both", alpha=0.3)          
     # plt.show()
+
+    # bin_edges = bin_edges[:-1]  # Remove the last edge to match the counts length
+    # plt.figure()
+    # plt.step(bin_edges, counts_triggered_long / counts_all_long, where="post", color="tab:blue", linewidth=1.5, label="Long GRBs (%s ms) " % (int(t_long*1000)))
+    # plt.step(bin_edges, counts_triggered_short / counts_all_short, where="post", color="tab:red", linewidth=1.5, label="Short GRBs (%s ms)" % (int(t_short*1000)))
+    # plt.xlabel("Peak flux (ph cm$^{-2}$ s$^{-1}$) - 50-300 keV ")
+    # plt.ylabel("GRB Detection efficiency")
+    # # plt.xscale('log')
+    # plt.legend()  
+    # plt.xlim(np.log10(0.1), np.log10(2))
+    # plt.grid(True, which="both", alpha=0.3)          
+    # # plt.show()
+
+    n = np.arange(len(long_fluxes[trigger_index_long]))
+    N = np.cumsum(n[::-1])[::-1]  # Cumulative number of bursts above a given flux
+    N = N / sum(N)  # Normalize to 1 for cumulative fraction    
+
+    flux_long_sorted_reverse = np.sort(long_fluxes[trigger_index_long])
+    plt.figure()
+    plt.step(flux_long_sorted_reverse, N, label="Long GRBs", color='tab:blue', linewidth=1.5, alpha=0.75)
+    plt.xscale("log")
+    plt.yscale("log")
+    plt.xlabel("Peak flux (ph cm$^{-2}$ s$^{-1}$)")
+    plt.ylabel("Cumulative number of bursts")
+    plt.grid(True, alpha=0.3)
+    # plt.show()
+
+    # median_flux_long = np.median(flux_long_sorted_reverse)
+    # crossing_index = np.argmin(np.abs(flux_long_sorted_reverse - median_flux_long))
+    # normalization_factor = N[crossing_index]
+    # print("Normalization factor for long GRBs:", normalization_factor)
+    # P = np.arange(0.1, 2000.0, 0.01)
+    # N = P**(-1.3) * normalization_factor  # Example slope of -1.5
+    # plt.plot(P*median_flux_long, N, label="logN-logS slope = -1.2", color="gray", alpha=0.5,linestyle="--")
+
+    n = np.arange(len(short_fluxes[trigger_index_short]))
+    N = np.cumsum(n[::-1])[::-1]  # Cumulative number of bursts above a given flux
+    N = N / sum(N)  # Normalize to 1 for cumulative fraction    
+
+    flux_short_sorted_reverse = np.sort(short_fluxes[trigger_index_short])
+    plt.step(flux_short_sorted_reverse, N, label="Short GRBs", color='tab:red', linewidth=1.5, alpha=0.75)
+    plt.xscale("log")
+    plt.yscale("log")
+    plt.xlabel("Peak flux (ph cm$^{-2}$ s$^{-1}$)")
+    plt.ylabel("Cumulative number of bursts")
+    plt.grid(True, alpha=0.3)
+
+    # median_flux_short = np.median(flux_short_sorted_reverse)
+    # crossing_index = np.argmin(np.abs(flux_short_sorted_reverse - median_flux_short))
+    # normalization_factor = N[crossing_index]
+    # print("Normalization factor for short GRBs:", normalization_factor)
+    # P = np.arange(0.1, 2000.0, 0.01)
+    # N = P**(-1.3) * normalization_factor  # Example slope of -1.5
+    # plt.plot(P*median_flux_short, N, label="logN-logS slope = -1.2", color="gray", alpha=0.5,linestyle="--")
+
+    # P = np.arange(0.1, 2000.0, 0.01)
+    # N = P**(-1.4) * 1.75e7  # Example slope of -1.5
+    # plt.plot(P, N, label="logN-logS slope = -1.2", color="gray", alpha=0.5,linestyle="--")
+
+    # P = np.arange(0.1, 2000.0, 0.01)
+    # N = P**(-1.3) * 1.0e6  # Example slope of -1.5
+    # plt.plot(P, N, label="logN-logS slope = -1.2", color="gray", alpha=0.5,linestyle="--")
+
+    plt.xlim(0.1, 1000.0)
+    # plt.ylim(500,1e7)
+    
+    # Define the detection efficiency for long and short GRBs
+    detection_efficiency_long = counts_triggered_long / counts_all_long
+    detection_efficiency_short = counts_triggered_short / counts_all_short
+
+    # 50% recovery fraction
+    recovery_50_long = 10**bin_edges[np.where(detection_efficiency_long >= 0.5)[0][0]]
+    recovery_50_short = 10**bin_edges[np.where(detection_efficiency_short >= 0.5)[0][0]]
+
+    print(f"\n50% recovery fraction for long GRBs: {recovery_50_long:.3f} ph cm^-2 s^-1")
+    print(f"50% recovery fraction for short GRBs: {recovery_50_short:.3f} ph cm^-2 s^-1")
+
+
+
+    plt.show()
+
+
+    # # Define the bins
+    # bins = np.linspace(P_MIN, P_MAX, 500)
+
+    # # Histogram of the peak flux distributions for triggered vs. all long GRBs
+    # plt.figure()
+    # counts_all_long, bin_edges, _ = plt.hist(long_fluxes, bins=bins, alpha=1, label="All GRBs", color="tab:blue")
+    # counts_triggered_long, bin_edges, _ = plt.hist(long_fluxes[trigger_index_long], bins=bins, alpha=0.75, label="Triggered GRBs", color="tab:red")
+    # plt.xlabel("log10 Peak flux (ph cm$^{-2}$ s$^{-1}$)")  
+    # plt.ylabel("Number of GRBs")
+    # plt.title("Peak flux distribution of simulated long GRBs")
+    # plt.legend()    
+    # plt.grid(True, which="both", alpha=0.3)     
+    # plt.tight_layout()
+    # # plt.savefig("BAM_PeakFlux_Distribution_Long.png", dpi=300, bbox_inches="tight")
+
+    # # Histogram of the peak flux distributions for triggered vs. all short GRBs
+    # plt.figure()
+    # counts_all_short, bin_edges, _ = plt.hist(short_fluxes, bins=bins, alpha=1, label="All GRBs", color="tab:blue")
+    # counts_triggered_short, bin_edges, _ = plt.hist(short_fluxes[trigger_index_short], bins=bins, alpha=0.75, label="Triggered GRBs", color="tab:red")
+    # plt.xlabel("log10 Peak flux (ph cm$^{-2}$ s$^{-1}$)")  
+    # plt.ylabel("Number of GRBs")
+    # plt.title("Peak flux distribution of simulated short GRBs")
+    # plt.legend()    
+    # plt.grid(True, which="both", alpha=0.3)     
+    # plt.tight_layout()
+    # # plt.savefig("BAM_PeakFlux_Distribution_Short.png", dpi=300, bbox_inches="tight")
+
+    # # Detection Efficiency vs. peak flux for long GRBs
+    # bin_edges = bin_edges[:-1]  # Remove the last edge to match the counts length
+    # plt.figure()
+    # plt.step(bin_edges, counts_triggered_long / counts_all_long, where="post", color="tab:blue", linewidth=1.5, label="Long GRBs (%s ms) " % (int(T_LONG*1000)))
+    # plt.step(bin_edges, counts_triggered_short / counts_all_short, where="post", color="tab:red", linewidth=1.5, label="Short GRBs (%s ms)" % (int(T_SHORT*1000)))
+    # plt.xlabel("log10 Peak flux (ph cm$^{-2}$ s$^{-1}$) - 50-300 keV ")
+    # plt.ylabel("GRB Detection efficiency")
+    # plt.xscale('log')
+    # plt.legend()  
+    # plt.xlim(-0.5, 1)
+    # plt.grid(True, which="both", alpha=0.3)          
+    # # plt.show()
 
     plt.show()
 
@@ -606,9 +886,16 @@ def main(N=None, trigger_threshold=4, det='bam'):
 
 def main_likelihood(N=None, trigger_threshold=25, det='bam'):
 
+    if det == 'bam6' or det == 'bam4':
+        DET_AREA = DET_AREA_BAM
+        BG_FLUX = BG_FLUX_BAM
+    if det == 'gbm':
+        DET_AREA = DET_AREA_GBM
+        BG_FLUX = BG_FLUX_GBM
+
     print("\nCurrent Configuration:")
     print(f"  { 'BAM' if det == 'bam' else 'GBM' } effective area = {DET_AREA} cm^2")
-    print(f"  Background flux @ L2 = {BG_FLUX_L2} counts cm^-2 s^-1")
+    print(f"  Background flux @ L2 = {BG_FLUX} counts cm^-2 s^-1")
     print(f"  Systematic localization floor = {SIGMA_SYS_DEG} deg")
     print(f"  Trigger integration LGRBs = {T_LONG} s")
     print(f"  Trigger integration SGRBs = {T_SHORT} s")
@@ -749,6 +1036,8 @@ def main_likelihood(N=None, trigger_threshold=25, det='bam'):
     plt.xlim(0.03, 3)
     plt.grid(True, which="both", alpha=0.3)          
     plt.show() 
+
+
 
 if __name__ == "__main__":
     main()
