@@ -30,26 +30,21 @@ np.seterr(invalid="ignore")
 # -----------------------------
 # 1. HARDWARE / ASSUMPTIONS
 # -----------------------------
-DET_AREA_GBM = 123.0          # cm^2 per GBM detector (126.7 cm^2 geometric)
-DET_AREA_BAM = 425.0          # cm^2 per BAM detector (604.8 cm2 geometric)
-# DET_AREA_BAM = 477.1872         # cm^2 per BAM detector geometrically scaled from GBM
-DET_AREA = None       # cm^2 per detector (default to BAM)
-# BG_FLUX_BAM = 4.0              # counts cm^-2 s^-1
-BG_FLUX_BAM = 2.78              # photons cm^-2 s^-1
-BG_FLUX_GBM = 2.8              # photons cm^-2 s^-1
-BG_FLUX = None              # counts cm^-2 s^-1
-# BG_FLUX_L2 = 10.0              # counts cm^-2 s^-1
-SIGMA_SYS_DEG = 1.0           # systematic localization floor
+DET_AREA_GBM = 123.0            # cm^2 per GBM detector (126.7 cm^2 geometric)
+#DET_AREA_BAM = 425.0           # cm^2 per BAM detector (604.8 cm2 geometric)
+DET_AREA_BAM = 477.0            # cm^2 per BAM detector geometrically scaled from GBM
+DET_AREA = None                 # cm^2 per detector (default to BAM)
+# BG_FLUX_BAM = 4.0             # counts cm^-2 s^-1
+# BG_FLUX_BAM = 2.78            # photons cm^-2 s^-1
+BG_FLUX_GBM = 2.8               # photons cm^-2 s^-1
+BG_FLUX = None                  # counts cm^-2 s^-1
+BG_FLUX_BAM = 892/477.          # counts cm^-2 s^-1 (Glowbug background, scaled to BAM) 
+# BG_FLUX_L2 = 10.0             # counts cm^-2 s^-1
+SIGMA_SYS_DEG = 1.0             # systematic localization floor
 
 # Trigger integrations (From GBM)
-# T_LONG = 4.096
-# T_SHORT = 1.0
-
-# T_LONG = 0.256
-# T_LONG = 0.512
 T_LONG = 1.024
 T_SHORT = 0.064
-# T_SHORT = 0.512
 
 
 # logN-S slopes to explore
@@ -571,7 +566,7 @@ def plot_tsmap(log_likelihood_ratio_total):
 # 5. RUN
 # -----------------------------
 def main(N=None, trigger_threshold=4, det='bam6', method='fisher', t_long=T_LONG, t_short=T_SHORT, 
-         n_triggers=2, duty_cycle=1.0, sun_cut=True, pmin=None, pmax=None):
+         n_triggers=2, duty_cycle=1.0, sun_cut=True, pmin=None, pmax=None, slope=None):
 
     global DET_AREA, BG_FLUX
 
@@ -615,6 +610,10 @@ def main(N=None, trigger_threshold=4, det='bam6', method='fisher', t_long=T_LONG
 
     else:
         raise ValueError("Invalid detector type. Choose 'bam6', 'bam4', or 'gbm'.")
+
+    if slope is not None:
+        global SLOPES
+        SLOPES = [slope]
 
     # fig, axes = plt.subplots(1, len(SLOPES), figsize=(13, 5.5), sharey=True)
     fig, axes = plt.subplots(1, len(SLOPES), sharey=True)
@@ -755,7 +754,7 @@ def main(N=None, trigger_threshold=4, det='bam6', method='fisher', t_long=T_LONG
     plt.ylabel("GRB Detection efficiency")
     plt.xscale('log')
     plt.legend()  
-    plt.xlim(0.1, 2)
+    plt.xlim(0.1, 25)
     plt.grid(True, which="both", alpha=0.3)          
     # plt.show()
 
@@ -835,6 +834,12 @@ def main(N=None, trigger_threshold=4, det='bam6', method='fisher', t_long=T_LONG
     print(f"\n50% recovery fraction for long GRBs: {recovery_50_long:.3f} ph cm^-2 s^-1")
     print(f"50% recovery fraction for short GRBs: {recovery_50_short:.3f} ph cm^-2 s^-1")
 
+    # 90% recovery fraction
+    recovery_90_long = 10**bin_edges[np.where(detection_efficiency_long >= 0.1)[0][0]]
+    recovery_90_short = 10**bin_edges[np.where(detection_efficiency_short >= 0.1)[0][0]]
+
+    print(f"\n90% recovery fraction for long GRBs: {recovery_90_long:.3f} ph cm^-2 s^-1")
+    print(f"90% recovery fraction for short GRBs: {recovery_90_short:.3f} ph cm^-2 s^-1")
 
 
     plt.show()
